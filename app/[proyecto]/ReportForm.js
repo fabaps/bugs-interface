@@ -12,6 +12,8 @@ const TIPO_OPTS = [
   { id: "recomendacion", emoji: "💡", label: "Cambio Personalizado" },
 ];
 
+const MAX_ARCHIVO_MB = 20;
+
 export default function ReportForm({ proyecto }) {
   const tipoOpts = proyecto.sinBugs
     ? TIPO_OPTS.filter((o) => o.id !== "bug")
@@ -25,6 +27,7 @@ export default function ReportForm({ proyecto }) {
   const [paso, setPaso] = useState("");
   const [prioridad, setPrioridad] = useState("2");
   const [nombre, setNombre] = useState("");
+  const [archivo, setArchivo] = useState(null);
   const [enviando, setEnviando] = useState(false);
   const [error, setError] = useState("");
   const [enviado, setEnviado] = useState(false);
@@ -38,8 +41,29 @@ export default function ReportForm({ proyecto }) {
     setPaso("");
     setPrioridad("2");
     setNombre("");
+    setArchivo(null);
     setError("");
     setEnviado(false);
+  }
+
+  function elegirArchivo(e) {
+    const file = e.target.files?.[0] ?? null;
+    if (!file) {
+      setArchivo(null);
+      return;
+    }
+    if (!file.type.startsWith("image/") && !file.type.startsWith("video/")) {
+      setError("El archivo debe ser una foto o un video.");
+      e.target.value = "";
+      return;
+    }
+    if (file.size > MAX_ARCHIVO_MB * 1024 * 1024) {
+      setError(`El archivo no puede pesar más de ${MAX_ARCHIVO_MB}MB.`);
+      e.target.value = "";
+      return;
+    }
+    setError("");
+    setArchivo(file);
   }
 
   async function enviarReporte(e) {
@@ -78,6 +102,25 @@ export default function ReportForm({ proyecto }) {
 
     setEnviando(true);
     const supabase = createClient();
+
+    if (archivo) {
+      const ext = archivo.name.split(".").pop();
+      const ruta = `${proyecto.id}/${crypto.randomUUID()}.${ext}`;
+      const { error: uploadError } = await supabase.storage
+        .from("reportes-archivos")
+        .upload(ruta, archivo, { contentType: archivo.type });
+
+      if (uploadError) {
+        setEnviando(false);
+        setError("No pudimos subir el archivo. Intenta de nuevo.");
+        return;
+      }
+
+      rep.archivo_url = supabase.storage.from("reportes-archivos").getPublicUrl(ruta)
+        .data.publicUrl;
+      rep.archivo_tipo = archivo.type.startsWith("video/") ? "video" : "imagen";
+    }
+
     const { error: dbError } = await supabase.from("reportes").insert(rep);
     setEnviando(false);
 
@@ -184,6 +227,20 @@ export default function ReportForm({ proyecto }) {
                   />
                 </div>
               </>
+            )}
+
+            {tipo && (
+              <div className="field">
+                <label>
+                  Foto o video <span className="hint">(opcional, máx. {MAX_ARCHIVO_MB}MB)</span>
+                </label>
+                <input type="file" accept="image/*,video/*" onChange={elegirArchivo} />
+                {archivo && (
+                  <p className="hint" style={{ marginTop: "6px" }}>
+                    {archivo.name} ({(archivo.size / 1024 / 1024).toFixed(1)}MB)
+                  </p>
+                )}
+              </div>
             )}
 
             <div className="field">

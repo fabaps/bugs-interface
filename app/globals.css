@@ -155,6 +155,10 @@ textarea.mini { min-height: 60px; margin-top: 8px; }
 .report .desc { font-size: 14.5px; margin: 2px 0 6px; }
 .report .desc .k { color: var(--muted); font-weight: 600; }
 .report .metaline { font-size: 12.5px; color: var(--muted); display: flex; gap: 13px; flex-wrap: wrap; align-items: center; }
+.thumb {
+  display: block; max-width: 240px; max-height: 180px; border-radius: 10px;
+  border: 1px solid var(--line); margin: 4px 0 8px; object-fit: cover; background: #000;
+}
 
 .tipobadge {
   font-size: 12px; background: var(--bg); border: 1px solid var(--line);

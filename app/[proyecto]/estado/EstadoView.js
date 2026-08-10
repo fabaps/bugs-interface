@@ -102,6 +102,21 @@ function Cuerpo({ r }) {
   );
 }
 
+function Adjunto({ r }) {
+  if (!r.archivo_url) return null;
+  if (r.archivo_tipo === "video") {
+    return (
+      <video src={r.archivo_url} controls preload="metadata" className="thumb" />
+    );
+  }
+  return (
+    <a href={r.archivo_url} target="_blank" rel="noopener noreferrer">
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={r.archivo_url} alt="Adjunto del reporte" className="thumb" />
+    </a>
+  );
+}
+
 export default function EstadoView({ proyecto, reportes }) {
   const TIPOS = tiposDe(proyecto);
   const FILTROS = proyecto.sinBugs
@@ -125,6 +140,7 @@ export default function EstadoView({ proyecto, reportes }) {
         <div className="desc">
           <Cuerpo r={r} />
         </div>
+        <Adjunto r={r} />
         <div className="metaline">
           <span>👤 {r.nombre}</span>
           <span>🕐 Creado: {fmtFecha(r.created_at)}</span>
