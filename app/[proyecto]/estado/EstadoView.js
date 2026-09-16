@@ -3,32 +3,12 @@
 import { useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { tiposDe } from "@/lib/proyectos";
 
 const ESTADO_LABEL = { nuevo: "En revisión", revision: "En pruebas", resuelto: "Resuelto" };
 const ESTADO_CLASS = { nuevo: "on-new", revision: "on-rev", resuelto: "on-done" };
 
-const FILTROS_BASE = [
-  { id: "todos", label: "Todos" },
-  { id: "bug", label: "Bugs" },
-  { id: "mejora", label: "Mejoras" },
-  { id: "recomendacion", label: "Cambios Personalizados" },
-  { id: "resueltos", label: "Resueltos" },
-  { id: "cronograma", label: "📅 Cronograma" },
-];
-
 const TIPO_EMOJI = { bug: "🐞", mejora: "✨", recomendacion: "💡" };
 const TIPO_LABEL = { bug: "Bug", mejora: "Mejora", recomendacion: "Cambio Personalizado" };
-
-// Ordena por fecha de entrega (más lejana primero); sin fecha va al final.
-function ordenarPorCronograma(items) {
-  return [...items].sort((a, b) => {
-    if (!a.fecha_entrega && !b.fecha_entrega) return 0;
-    if (!a.fecha_entrega) return 1;
-    if (!b.fecha_entrega) return -1;
-    return b.fecha_entrega.localeCompare(a.fecha_entrega);
-  });
-}
 
 const MESES = [
   "enero", "febrero", "marzo", "abril", "mayo", "junio",
@@ -43,6 +23,28 @@ function mesDe(ymd) {
 function labelMes(yyyyMm) {
   const [y, m] = yyyyMm.split("-").map(Number);
   return `${MESES[m - 1]} ${y}`;
+}
+
+// "YYYY-MM-DD" -> fecha del lunes de esa semana, como "YYYY-MM-DD"
+function semanaDe(ymd) {
+  const [y, m, d] = ymd.split("-").map(Number);
+  const fecha = new Date(y, m - 1, d);
+  const dia = fecha.getDay();
+  const diffALunes = dia === 0 ? -6 : 1 - dia;
+  fecha.setDate(fecha.getDate() + diffALunes);
+  const yy = fecha.getFullYear();
+  const mm = String(fecha.getMonth() + 1).padStart(2, "0");
+  const dd = String(fecha.getDate()).padStart(2, "0");
+  return `${yy}-${mm}-${dd}`;
+}
+
+function labelSemana(lunesYmd) {
+  const [y, m, d] = lunesYmd.split("-").map(Number);
+  const lunes = new Date(y, m - 1, d);
+  const domingo = new Date(lunes);
+  domingo.setDate(lunes.getDate() + 6);
+  const fmt = (dt) => dt.toLocaleDateString("es", { day: "numeric", month: "short" });
+  return `${fmt(lunes)} – ${fmt(domingo)}`;
 }
 
 function fmtFecha(iso) {
@@ -118,13 +120,8 @@ function Adjunto({ r }) {
 }
 
 export default function EstadoView({ proyecto, reportes }) {
-  const TIPOS = tiposDe(proyecto);
-  const FILTROS = proyecto.sinBugs
-    ? FILTROS_BASE.filter((f) => f.id !== "bug")
-    : FILTROS_BASE;
-
-  const [filtro, setFiltro] = useState("todos");
-  const [mes, setMes] = useState("todos");
+  const [vista, setVista] = useState("mensual");
+  const [seleccionado, setSeleccionado] = useState(null);
 
   function renderCard(r, { showTipo = false, entregaTag = false } = {}) {
     return (
@@ -162,159 +159,145 @@ export default function EstadoView({ proyecto, reportes }) {
     );
   }
 
-  function renderGrupo(titulo, items, key) {
+  function KanbanCard({ r }) {
+    const titulo =
+      r.titulo ||
+      (r.tipo === "bug" ? r.que_paso : r.descripcion) ||
+      "";
     return (
-      <div className="group" key={key}>
-        <h2>
-          {titulo} <span className="cnt">{items.length}</span>
-        </h2>
-        {items.length === 0 ? (
-          <div className="empty">Nada por aquí todavía.</div>
-        ) : (
-          items.map(renderCard)
-        )}
+      <div
+        className={`kanban-card b-${r.tipo}`}
+        onClick={() => setSeleccionado(r)}
+      >
+        <div className="kanban-card-top">
+          <span className="tipobadge">{TIPO_EMOJI[r.tipo]}</span>
+          <span className={`pbadge p-${r.prioridad}`}>P{r.prioridad}</span>
+        </div>
+        <div className="kanban-card-title">
+          {titulo.length > 70 ? `${titulo.slice(0, 70)}…` : titulo}
+        </div>
+        <div className="kanban-card-meta">
+          <span className={`pill ${ESTADO_CLASS[r.estado]}`}>{ESTADO_LABEL[r.estado]}</span>
+          <span>📅 {fmtEntrega(r.fecha_entrega)}</span>
+        </div>
+        <button
+          type="button"
+          className="kanban-card-detalle"
+          onClick={() => setSeleccionado(r)}
+        >
+          Ver detalles
+        </button>
       </div>
     );
   }
 
-  const resueltos = reportes.filter((r) => r.estado === "resuelto");
+  const conFecha = reportes.filter((r) => r.fecha_entrega);
+  const sinFecha = reportes.filter((r) => !r.fecha_entrega);
+
+  const claveDe = vista === "semanal" ? semanaDe : mesDe;
+  const labelDe = vista === "semanal" ? labelSemana : labelMes;
+
+  const claves = [...new Set(conFecha.map((r) => claveDe(r.fecha_entrega)))].sort();
+  const columnas = claves.map((clave) => ({
+    clave,
+    label: labelDe(clave),
+    items: conFecha
+      .filter((r) => claveDe(r.fecha_entrega) === clave)
+      .sort((a, b) => a.fecha_entrega.localeCompare(b.fecha_entrega)),
+  }));
 
   return (
-    <div className="wrap">
-      <div className="topbar">
-        <div className="brand">
-          <span className={`mark${proyecto.logo ? " haslogo" : ""}`}>
-            {proyecto.logo ? (
-              <Image src={proyecto.logo} alt={proyecto.nombre} width={34} height={34} priority />
-            ) : (
-              proyecto.ico
-            )}
-          </span>
-          <div>
-            <div className="who">{proyecto.nombre}</div>
-            <div className="by">Soporte por RebelCoderz</div>
+    <>
+      <div className="wrap wrap-estado">
+        <div className="topbar">
+          <div className="brand">
+            <span className={`mark${proyecto.logo ? " haslogo" : ""}`}>
+              {proyecto.logo ? (
+                <Image src={proyecto.logo} alt={proyecto.nombre} width={34} height={34} priority />
+              ) : (
+                proyecto.ico
+              )}
+            </span>
+            <div>
+              <div className="who">{proyecto.nombre}</div>
+              <div className="by">Soporte por RebelCoderz</div>
+            </div>
+          </div>
+          <div className="tabs">
+            <Link href={`/${proyecto.id}`}>Reportar</Link>
+            <button className="active">Panel</button>
           </div>
         </div>
-        <div className="tabs">
-          <Link href={`/${proyecto.id}`}>Reportar</Link>
-          <button className="active">Panel</button>
+
+        <div className="narrow">
+          <h1>Estado de tus reportes</h1>
+          <p className="lead">
+            Aquí puedes ver cómo va cada reporte. Esta vista es solo de lectura.
+          </p>
         </div>
-      </div>
 
-      <h1>Estado de tus reportes</h1>
-      <p className="lead">
-        Aquí puedes ver cómo va cada reporte. Esta vista es solo de lectura.
-      </p>
-
-      <div className="filters">
-        {FILTROS.map((f) => (
+        <div className="kanban-toggle">
           <button
-            key={f.id}
-            className={filtro === f.id ? "active" : ""}
-            onClick={() => setFiltro(f.id)}
+            className={vista === "semanal" ? "active" : ""}
+            onClick={() => setVista("semanal")}
           >
-            {f.label}
+            Semanal
           </button>
-        ))}
+          <button
+            className={vista === "mensual" ? "active" : ""}
+            onClick={() => setVista("mensual")}
+          >
+            Mensual
+          </button>
+        </div>
+
+        {columnas.length === 0 ? (
+          <div className="empty">Nada con fecha de entrega todavía.</div>
+        ) : (
+          <div className="kanban">
+            {columnas.map((col) => (
+              <div className="kanban-col" key={col.clave}>
+                <div className="kanban-col-header">
+                  <span>{col.label}</span>
+                  <span className="cnt">{col.items.length}</span>
+                </div>
+                {col.items.map((r) => (
+                  <KanbanCard r={r} key={r.id} />
+                ))}
+              </div>
+            ))}
+          </div>
+        )}
+
+        {sinFecha.length > 0 && (
+          <div className="narrow">
+            <p className="lead" style={{ fontSize: "13px", margin: "16px 0 6px" }}>
+              Sin fecha asignada
+            </p>
+            {sinFecha.map((r) => renderCard(r, { showTipo: true }))}
+          </div>
+        )}
+
+        <footer className="footlink">
+          <Link href="/login">🔒 Equipo RebelCoderz</Link>
+        </footer>
       </div>
 
-      {filtro === "todos" &&
-        TIPOS.map((tp) =>
-          renderGrupo(
-            `${tp.emoji} ${tp.label}`,
-            reportes.filter((r) => r.tipo === tp.id && r.estado !== "resuelto"),
-            tp.id
-          )
-        )}
-      {filtro === "todos" && renderGrupo("✅ Resueltos", resueltos, "resueltos")}
-
-      {filtro !== "todos" &&
-        filtro !== "resueltos" &&
-        filtro !== "cronograma" &&
-        (() => {
-          const tp = TIPOS.find((t) => t.id === filtro);
-          return renderGrupo(
-            `${tp.emoji} ${tp.label}`,
-            reportes.filter((r) => r.tipo === tp.id && r.estado !== "resuelto"),
-            tp.id
-          );
-        })()}
-
-      {filtro === "resueltos" && renderGrupo("✅ Resueltos", resueltos, "resueltos")}
-
-      {filtro === "cronograma" &&
-        (() => {
-          const mesesDisponibles = [
-            ...new Set(
-              reportes.filter((r) => r.fecha_entrega).map((r) => mesDe(r.fecha_entrega))
-            ),
-          ].sort();
-
-          const items = ordenarPorCronograma(
-            mes === "todos"
-              ? reportes
-              : reportes.filter((r) => r.fecha_entrega && mesDe(r.fecha_entrega) === mes)
-          );
-
-          return (
-            <div className="group">
-              <h2>
-                📅 Cronograma <span className="cnt">{items.length}</span>
-              </h2>
-              <p className="lead" style={{ marginTop: "-6px", marginBottom: "10px" }}>
-                Ordenado por fecha de entrega, del más lejano al más próximo.
-              </p>
-              <div className="field" style={{ maxWidth: "260px" }}>
-                <label>Filtrar por mes de entrega</label>
-                <select className="f" value={mes} onChange={(e) => setMes(e.target.value)}>
-                  <option value="todos">Todos los meses</option>
-                  {mesesDisponibles.map((m) => (
-                    <option key={m} value={m}>
-                      {labelMes(m)}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              {items.length === 0 ? (
-                <div className="empty">Nada por aquí todavía.</div>
-              ) : (
-                (() => {
-                  const conFecha = items.filter((r) => r.fecha_entrega);
-                  const sinFecha = items.filter((r) => !r.fecha_entrega);
-                  return (
-                    <>
-                      {conFecha.length > 0 && (
-                        <div className="timeline">
-                          {conFecha.map((r) => (
-                            <div className="timeline-item" key={r.id}>
-                              <div className="timeline-rail">
-                                <div className="timeline-dot" />
-                                <div className="timeline-line" />
-                              </div>
-                              {renderCard(r, { showTipo: true, entregaTag: true })}
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                      {sinFecha.length > 0 && (
-                        <>
-                          <p className="lead" style={{ fontSize: "13px", margin: "6px 0" }}>
-                            Sin fecha asignada
-                          </p>
-                          {sinFecha.map((r) => renderCard(r, { showTipo: true }))}
-                        </>
-                      )}
-                    </>
-                  );
-                })()
-              )}
-            </div>
-          );
-        })()}
-
-      <p className="footlink">
-        <Link href="/login">🔒 Equipo RebelCoderz</Link>
-      </p>
-    </div>
+      {seleccionado && (
+        <div className="modal-overlay" onClick={() => setSeleccionado(null)}>
+          <div className="modal-box" onClick={(e) => e.stopPropagation()}>
+            <button
+              type="button"
+              className="modal-close"
+              onClick={() => setSeleccionado(null)}
+              aria-label="Cerrar"
+            >
+              ✕
+            </button>
+            {renderCard(seleccionado, { showTipo: true, entregaTag: true })}
+          </div>
+        </div>
+      )}
+    </>
   );
 }
