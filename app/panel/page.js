@@ -1,67 +1,46 @@
-import { redirect } from "next/navigation";
 import Image from "next/image";
 import Link from "next/link";
-import { createClient } from "@/lib/supabase/server";
+import { requireAdmin } from "@/lib/auth";
 import { PROYECTOS } from "@/lib/proyectos";
-import LogoutButton from "./LogoutButton";
+import AppSidebar from "../components/AppSidebar";
 
 export default async function PanelIndexPage() {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
-  if (!user) redirect("/login");
+  await requireAdmin();
 
   return (
-    <div className="wrap">
-      <div className="topbar">
-        <div className="brand">
-          <span className="mark">
-            <Image src="/rebelcoderz-mark.png" alt="RebelCoderz" width={22} height={22} priority />
-          </span>
-          <div>
-            <div className="who">RebelCoderz</div>
-            <div className="by">Panel de administración</div>
-          </div>
+    <AppSidebar mode="admin" active="projects">
+      <div className="wrap app-page-content">
+        <div className="app-page-heading">
+          <p className="app-page-eyebrow">WORKSPACE</p>
+          <h1>Proyectos</h1>
+          <p className="lead">Selecciona un proyecto para gestionar sus reportes.</p>
         </div>
-        <LogoutButton />
-      </div>
 
-      <h1>¿Qué proyecto quieres ver?</h1>
-      <p className="lead">Elige un proyecto para ver sus reportes.</p>
-
-      <div className="card">
-        {PROYECTOS.map((p) => (
-          <Link
-            key={p.id}
-            href={`/panel/${p.id}`}
-            className="type-opt"
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: "10px",
-              textAlign: "left",
-              marginBottom: "8px",
-            }}
-          >
-            {p.logo ? (
-              <Image
-                src={p.logo}
-                alt={p.nombre}
-                width={28}
-                height={28}
-                style={{ objectFit: "contain", borderRadius: "6px" }}
-              />
-            ) : (
-              <span className="e">{p.ico}</span>
-            )}
-            <span className="t" style={{ fontSize: "14px" }}>
-              {p.nombre}
-            </span>
-          </Link>
-        ))}
+        <div className="app-project-grid">
+          {PROYECTOS.map((p) => (
+            <Link key={p.id} href={`/panel/${p.id}`} className="app-project-card">
+              <span className="app-project-logo">
+                {p.logo ? (
+                  <Image
+                    src={p.logo}
+                    alt=""
+                    width={36}
+                    height={36}
+                    style={{ objectFit: "contain" }}
+                  />
+                ) : (
+                  p.ico
+                )}
+              </span>
+              <span className="app-project-card-copy">
+                <strong>{p.nombre}</strong>
+                <small>Ver y gestionar reportes</small>
+              </span>
+              <span className="app-project-arrow" aria-hidden="true">→</span>
+            </Link>
+          ))}
+        </div>
       </div>
-    </div>
+    </AppSidebar>
   );
 }

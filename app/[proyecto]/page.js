@@ -1,5 +1,7 @@
 import { notFound } from "next/navigation";
 import { getProyecto } from "@/lib/proyectos";
+import { requireProjectAccess } from "@/lib/auth";
+import AppSidebar from "../components/AppSidebar";
 import ReportForm from "./ReportForm";
 
 export async function generateMetadata({ params }) {
@@ -13,6 +15,11 @@ export default async function ProyectoPage({ params }) {
   const proyecto = getProyecto(proyectoId);
 
   if (!proyecto) notFound();
+  await requireProjectAccess(proyecto.id);
 
-  return <ReportForm proyecto={proyecto} />;
+  return (
+    <AppSidebar mode="client" active="report" project={proyecto}>
+      <ReportForm proyecto={proyecto} />
+    </AppSidebar>
+  );
 }

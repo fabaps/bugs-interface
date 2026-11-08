@@ -1,21 +1,22 @@
 "use client";
 
-import { useState } from "react";
-import Image from "next/image";
-import Link from "next/link";
+import { useCallback, useEffect, useRef, useState } from "react";
+import ToastNotification from "@/app/components/ToastNotification";
 
-const ESTADO_LABEL = { nuevo: "En revisión", revision: "En pruebas", resuelto: "Resuelto" };
+const ESTADO_LABEL = {
+  nuevo: "En revisión",
+  revision: "En pruebas",
+  resuelto: "Resuelto",
+};
 const ESTADO_CLASS = { nuevo: "on-new", revision: "on-rev", resuelto: "on-done" };
-
 const TIPO_EMOJI = { bug: "🐞", mejora: "✨", recomendacion: "💡" };
-const TIPO_LABEL = { bug: "Bug", mejora: "Mejora", recomendacion: "Cambio Personalizado" };
+const TIPO_LABEL = { bug: "Bug", mejora: "Mejora", recomendacion: "Cambio personalizado" };
 
 const MESES = [
   "enero", "febrero", "marzo", "abril", "mayo", "junio",
   "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre",
 ];
 
-// "YYYY-MM-DD" -> "YYYY-MM"
 function mesDe(ymd) {
   return ymd.slice(0, 7);
 }
@@ -25,13 +26,11 @@ function labelMes(yyyyMm) {
   return `${MESES[m - 1]} ${y}`;
 }
 
-// "YYYY-MM-DD" -> fecha del lunes de esa semana, como "YYYY-MM-DD"
 function semanaDe(ymd) {
   const [y, m, d] = ymd.split("-").map(Number);
   const fecha = new Date(y, m - 1, d);
   const dia = fecha.getDay();
-  const diffALunes = dia === 0 ? -6 : 1 - dia;
-  fecha.setDate(fecha.getDate() + diffALunes);
+  fecha.setDate(fecha.getDate() + (dia === 0 ? -6 : 1 - dia));
   const yy = fecha.getFullYear();
   const mm = String(fecha.getMonth() + 1).padStart(2, "0");
   const dd = String(fecha.getDate()).padStart(2, "0");
@@ -56,8 +55,6 @@ function fmtFecha(iso) {
   });
 }
 
-// fecha_entrega llega como "YYYY-MM-DD"; se arma con componentes locales
-// para que no se corra un día por la zona horaria.
 function fmtEntrega(ymd) {
   const [y, m, d] = ymd.split("-").map(Number);
   return new Date(y, m - 1, d).toLocaleDateString("es", {
@@ -67,236 +64,529 @@ function fmtEntrega(ymd) {
   });
 }
 
-function Cuerpo({ r }) {
-  if (r.tipo === "bug") {
+function Cuerpo({ reporte }) {
+  if (reporte.tipo === "bug") {
     return (
       <>
-        {r.que_hacia && (
+        {reporte.que_hacia && (
           <>
-            <span className="k">Hacía:</span> {r.que_hacia}
+            <span className="k">Hacía:</span> {reporte.que_hacia}
             <br />
           </>
         )}
-        {r.que_esperaba && (
+        {reporte.que_esperaba && (
           <>
-            <span className="k">Esperaba:</span> {r.que_esperaba}
+            <span className="k">Esperaba:</span> {reporte.que_esperaba}
             <br />
           </>
         )}
-        {r.que_paso && (
+        {reporte.que_paso && (
           <>
-            <span className="k">Pasó:</span> {r.que_paso}
+            <span className="k">Pasó:</span> {reporte.que_paso}
           </>
         )}
       </>
     );
   }
+
   return (
     <>
-      {r.titulo && (
+      {reporte.titulo && (
         <>
-          <strong>{r.titulo}</strong>
+          <strong>{reporte.titulo}</strong>
           <br />
         </>
       )}
-      {r.descripcion}
+      {reporte.descripcion}
     </>
   );
 }
 
-function Adjunto({ r }) {
-  if (!r.archivo_url) return null;
-  if (r.archivo_tipo === "video") {
+function Adjunto({ reporte }) {
+  if (!reporte.archivo_url) return null;
+  if (reporte.archivo_tipo === "video") {
     return (
-      <video src={r.archivo_url} controls preload="metadata" className="thumb" />
+      <video
+        src={reporte.archivo_url}
+        controls
+        preload="metadata"
+        className="thumb"
+      />
     );
   }
   return (
-    <a href={r.archivo_url} target="_blank" rel="noopener noreferrer">
+    <a href={reporte.archivo_url} target="_blank" rel="noopener noreferrer">
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src={r.archivo_url} alt="Adjunto del reporte" className="thumb" />
+      <img src={reporte.archivo_url} alt="Adjunto del reporte" className="thumb" />
     </a>
   );
 }
 
-export default function EstadoView({ proyecto, reportes }) {
-  const [vista, setVista] = useState("mensual");
-  const [seleccionado, setSeleccionado] = useState(null);
+function ReporteCard({ reporte, onDetails, showType = false }) {
+  const titulo =
+    reporte.titulo ||
+    (reporte.tipo === "bug" ? reporte.que_paso : reporte.descripcion) ||
+    "Reporte";
 
-  function renderCard(r, { showTipo = false, entregaTag = false } = {}) {
-    return (
-      <div className={`report b-${r.tipo}`} key={r.id}>
-        <div className="top">
-          {showTipo && (
-            <span className="tipobadge">
-              {TIPO_EMOJI[r.tipo]} {TIPO_LABEL[r.tipo]}
-            </span>
-          )}
-          <span className={`pbadge p-${r.prioridad}`}>P{r.prioridad}</span>
-        </div>
-        <div className="desc">
-          <Cuerpo r={r} />
-        </div>
-        <Adjunto r={r} />
-        <div className="metaline">
-          <span>👤 {r.nombre}</span>
-          <span>🕐 Creado: {fmtFecha(r.created_at)}</span>
-          {entregaTag && r.fecha_entrega ? (
-            <span className="entregatag">📅 Entrega: {fmtEntrega(r.fecha_entrega)}</span>
-          ) : (
-            <span>
-              📅 Entrega:{" "}
-              {r.fecha_entrega ? fmtEntrega(r.fecha_entrega) : "pendiente"}
-            </span>
-          )}
-        </div>
-        <div className="statusrow">
-          <span className={`pill ${ESTADO_CLASS[r.estado]}`}>
-            {ESTADO_LABEL[r.estado]}
+  return (
+    <article className={`kanban-card b-${reporte.tipo}`}>
+      <div className="kanban-card-top">
+        {showType ? (
+          <span className="tipobadge">
+            {TIPO_EMOJI[reporte.tipo]} {TIPO_LABEL[reporte.tipo]}
           </span>
-        </div>
+        ) : (
+          <span className="tipobadge" aria-label={TIPO_LABEL[reporte.tipo]}>
+            {TIPO_EMOJI[reporte.tipo]}
+          </span>
+        )}
+        <span className={`pbadge p-${reporte.prioridad}`}>P{reporte.prioridad}</span>
       </div>
-    );
+      <h3 className="kanban-card-title">
+        {titulo.length > 70 ? `${titulo.slice(0, 70)}…` : titulo}
+      </h3>
+      <div className="kanban-card-meta">
+        <span className={`pill ${ESTADO_CLASS[reporte.estado]}`}>
+          {ESTADO_LABEL[reporte.estado]}
+        </span>
+        <span>
+          {reporte.fecha_entrega
+            ? `📅 ${fmtEntrega(reporte.fecha_entrega)}`
+            : "Sin fecha"}
+        </span>
+      </div>
+      <button
+        type="button"
+        className="kanban-card-detalle"
+        onClick={() => onDetails(reporte)}
+      >
+        Ver detalles
+      </button>
+    </article>
+  );
+}
+
+function DetalleReporte({ reporte, onClose, editable, onSaved }) {
+  const [editando, setEditando] = useState(false);
+  const [borrador, setBorrador] = useState(null);
+  const [guardando, setGuardando] = useState(false);
+  const [error, setError] = useState("");
+  const [toast, setToast] = useState({ message: "", type: "success" });
+
+  function iniciarEdicion() {
+    setError("");
+    setBorrador({
+      titulo: reporte.titulo || "",
+      descripcion: reporte.descripcion || "",
+      prioridad: String(reporte.prioridad),
+    });
+    setEditando(true);
   }
 
-  function KanbanCard({ r }) {
-    const titulo =
-      r.titulo ||
-      (r.tipo === "bug" ? r.que_paso : r.descripcion) ||
-      "";
-    return (
-      <div
-        className={`kanban-card b-${r.tipo}`}
-        onClick={() => setSeleccionado(r)}
+  async function guardarCambios() {
+    const cambios = {
+      titulo: borrador.titulo.trim(),
+      descripcion: borrador.descripcion.trim(),
+      prioridad: Number(borrador.prioridad),
+    };
+    if (!cambios.titulo || !cambios.descripcion) {
+      setError("El título y la descripción son obligatorios.");
+      return;
+    }
+
+    setGuardando(true);
+    setError("");
+    setToast({ message: "Guardando cambios...", type: "loading" });
+    try {
+      const response = await fetch("/api/panel/reportes", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: reporte.id, ...cambios }),
+      });
+      const result = await response.json();
+      if (!response.ok) {
+        throw new Error(result.error || "No se pudieron guardar los cambios.");
+      }
+
+      onSaved({ ...reporte, ...cambios });
+      setToast({ message: "Cambios guardados correctamente.", type: "success" });
+      setEditando(false);
+      setBorrador(null);
+    } catch (saveError) {
+      setError(saveError.message || "No se pudieron guardar los cambios.");
+      setToast({
+        message: saveError.message || "No se pudieron guardar los cambios.",
+        type: "error",
+      });
+    } finally {
+      setGuardando(false);
+    }
+  }
+
+  return (
+    <div className="modal-overlay" onClick={onClose}>
+      <section
+        className="modal-box"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Detalle del reporte"
+        onClick={(event) => event.stopPropagation()}
       >
-        <div className="kanban-card-top">
-          <span className="tipobadge">{TIPO_EMOJI[r.tipo]}</span>
-          <span className={`pbadge p-${r.prioridad}`}>P{r.prioridad}</span>
-        </div>
-        <div className="kanban-card-title">
-          {titulo.length > 70 ? `${titulo.slice(0, 70)}…` : titulo}
-        </div>
-        <div className="kanban-card-meta">
-          <span className={`pill ${ESTADO_CLASS[r.estado]}`}>{ESTADO_LABEL[r.estado]}</span>
-          <span>📅 {fmtEntrega(r.fecha_entrega)}</span>
-        </div>
+        <ToastNotification
+          message={toast.message}
+          type={toast.type}
+          onClose={() => setToast({ message: "", type: "success" })}
+        />
         <button
           type="button"
-          className="kanban-card-detalle"
-          onClick={() => setSeleccionado(r)}
+          className="modal-close"
+          onClick={onClose}
+          aria-label="Cerrar detalles"
         >
-          Ver detalles
+          ✕
         </button>
-      </div>
-    );
+        <div className={`report b-${reporte.tipo}`}>
+          <div className="top">
+            <span className="tipobadge">
+              {TIPO_EMOJI[reporte.tipo]} {TIPO_LABEL[reporte.tipo]}
+            </span>
+            <span className={`pbadge p-${reporte.prioridad}`}>P{reporte.prioridad}</span>
+          </div>
+          <div className="desc"><Cuerpo reporte={reporte} /></div>
+          <Adjunto reporte={reporte} />
+          <div className="metaline">
+            <span>👤 Reportado por: {reporte.reportado_email || "usuario anterior"}</span>
+            <span>🕐 Creado: {fmtFecha(reporte.created_at)}</span>
+            <span>
+              📅 Entrega: {reporte.fecha_entrega ? fmtEntrega(reporte.fecha_entrega) : "Sin fecha"}
+            </span>
+          </div>
+          {editable && !editando && (
+            <button
+              type="button"
+              className="report-edit-trigger"
+              onClick={iniciarEdicion}
+            >
+              Editar mi reporte
+            </button>
+          )}
+          {editando && (
+            <div className="report-edit-form">
+              <label htmlFor={`client-report-title-${reporte.id}`}>Título</label>
+              <input
+                id={`client-report-title-${reporte.id}`}
+                type="text"
+                maxLength={180}
+                value={borrador.titulo}
+                onChange={(event) =>
+                  setBorrador((current) => ({
+                    ...current,
+                    titulo: event.target.value,
+                  }))
+                }
+                disabled={guardando}
+              />
+              <label htmlFor={`client-report-description-${reporte.id}`}>Descripción</label>
+              <textarea
+                id={`client-report-description-${reporte.id}`}
+                maxLength={5000}
+                value={borrador.descripcion}
+                onChange={(event) =>
+                  setBorrador((current) => ({
+                    ...current,
+                    descripcion: event.target.value,
+                  }))
+                }
+                disabled={guardando}
+              />
+              <label htmlFor={`client-report-priority-${reporte.id}`}>Prioridad</label>
+              <select
+                id={`client-report-priority-${reporte.id}`}
+                className="f"
+                value={borrador.prioridad}
+                onChange={(event) =>
+                  setBorrador((current) => ({
+                    ...current,
+                    prioridad: event.target.value,
+                  }))
+                }
+                disabled={guardando}
+              >
+                <option value="1">1 — Alta</option>
+                <option value="2">2 — Media</option>
+                <option value="3">3 — Baja</option>
+              </select>
+              {error && <p className="errormsg" role="alert">{error}</p>}
+              <div className="report-edit-actions">
+                <button
+                  type="button"
+                  className="report-edit-cancel"
+                  onClick={() => {
+                    setEditando(false);
+                    setBorrador(null);
+                  }}
+                  disabled={guardando}
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  className="report-edit-save"
+                  onClick={guardarCambios}
+                  disabled={guardando}
+                >
+                  {guardando ? "Guardando..." : "Guardar cambios"}
+                </button>
+              </div>
+            </div>
+          )}
+          <div className="statusrow">
+            <span className={`pill ${ESTADO_CLASS[reporte.estado]}`}>
+              {ESTADO_LABEL[reporte.estado]}
+            </span>
+          </div>
+        </div>
+      </section>
+    </div>
+  );
+}
+
+export default function EstadoView({
+  proyecto,
+  currentUserId,
+  reportes: iniciales,
+  initialCursor,
+}) {
+  const [vista, setVista] = useState("semanal");
+  const [reportes, setReportes] = useState(iniciales);
+  const [cursor, setCursor] = useState(initialCursor);
+  const [hasMore, setHasMore] = useState(Boolean(initialCursor));
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  const [seleccionado, setSeleccionado] = useState(null);
+  const loadingRef = useRef(false);
+  const failedRef = useRef(false);
+
+  const cargarMas = useCallback(async () => {
+    if (!cursor || !hasMore || loadingRef.current || failedRef.current) return;
+
+    loadingRef.current = true;
+    setLoading(true);
+    setError("");
+
+    try {
+      const params = new URLSearchParams({ cursor });
+      const response = await fetch(
+        `/api/proyectos/${encodeURIComponent(proyecto.id)}/reportes?${params}`,
+        { cache: "no-store" }
+      );
+      if (response.redirected) {
+        const destination = new URL(response.url);
+        if (
+          destination.origin === window.location.origin &&
+          destination.pathname === "/login"
+        ) {
+          window.location.assign(destination.href);
+          return;
+        }
+        throw new Error("La solicitud fue redirigida inesperadamente.");
+      }
+      const pagina = await response.json();
+
+      if (!response.ok) {
+        throw new Error(pagina.error || "No se pudieron cargar más reportes.");
+      }
+      if (
+        !Array.isArray(pagina.reportes) ||
+        (pagina.nextCursor !== null && typeof pagina.nextCursor !== "string")
+      ) {
+        throw new Error("La respuesta de reportes no es válida.");
+      }
+
+      setReportes((actuales) => {
+        const ids = new Set(actuales.map((reporte) => reporte.id));
+        return [
+          ...actuales,
+          ...pagina.reportes.filter((reporte) => !ids.has(reporte.id)),
+        ];
+      });
+      setCursor(pagina.nextCursor);
+      setHasMore(Boolean(pagina.nextCursor));
+    } catch {
+      failedRef.current = true;
+      setError("No se pudieron cargar más reportes. Puedes intentarlo de nuevo.");
+    } finally {
+      loadingRef.current = false;
+      setLoading(false);
+    }
+  }, [cursor, hasMore, proyecto.id]);
+
+  useEffect(() => {
+    const scrollArea = document.querySelector(".app-main-content-dashboard");
+    if (!scrollArea) return undefined;
+
+    function alDesplazarDashboard() {
+      const cercaDelFinal =
+        scrollArea.scrollTop + scrollArea.clientHeight >=
+        scrollArea.scrollHeight - 200;
+      if (cercaDelFinal) cargarMas();
+    }
+
+    scrollArea.addEventListener("scroll", alDesplazarDashboard, {
+      passive: true,
+    });
+    return () => scrollArea.removeEventListener("scroll", alDesplazarDashboard);
+  }, [cargarMas]);
+
+  function alDesplazarTablero(event) {
+    const tablero = event.currentTarget;
+    const puedeBajar = tablero.scrollHeight > tablero.clientHeight + 20;
+    const puedeMoverseALaDerecha = tablero.scrollWidth > tablero.clientWidth + 20;
+    const cercaDelFinalVertical =
+      puedeBajar && tablero.scrollTop + tablero.clientHeight >= tablero.scrollHeight - 120;
+    const cercaDelFinalHorizontal =
+      puedeMoverseALaDerecha &&
+      tablero.scrollLeft + tablero.clientWidth >= tablero.scrollWidth - 160;
+
+    if (cercaDelFinalVertical || cercaDelFinalHorizontal) {
+      cargarMas();
+    }
   }
 
-  const conFecha = reportes.filter((r) => r.fecha_entrega);
-  const sinFecha = reportes.filter((r) => !r.fecha_entrega);
-
+  const sinFecha = reportes.filter((reporte) => !reporte.fecha_entrega);
+  const conFecha = reportes.filter((reporte) => reporte.fecha_entrega);
   const claveDe = vista === "semanal" ? semanaDe : mesDe;
   const labelDe = vista === "semanal" ? labelSemana : labelMes;
-
-  const claves = [...new Set(conFecha.map((r) => claveDe(r.fecha_entrega)))].sort();
-  const columnas = claves.map((clave) => ({
-    clave,
-    label: labelDe(clave),
-    items: conFecha
-      .filter((r) => claveDe(r.fecha_entrega) === clave)
-      .sort((a, b) => a.fecha_entrega.localeCompare(b.fecha_entrega)),
-  }));
+  const claves = [...new Set(conFecha.map((reporte) => claveDe(reporte.fecha_entrega)))]
+    .sort((a, b) => b.localeCompare(a));
+  const columnas = [
+    {
+      clave: "sin-fecha",
+      label: "Pendientes de FECHA",
+      items: sinFecha,
+      pending: true,
+    },
+    ...claves.map((clave) => ({
+      clave,
+      label: labelDe(clave),
+      items: conFecha
+        .filter((reporte) => claveDe(reporte.fecha_entrega) === clave)
+        .sort((a, b) => a.fecha_entrega.localeCompare(b.fecha_entrega)),
+      pending: false,
+    })),
+  ];
 
   return (
     <>
-      <div className="wrap wrap-estado">
-        <div className="topbar">
-          <div className="brand">
-            <span className={`mark${proyecto.logo ? " haslogo" : ""}`}>
-              {proyecto.logo ? (
-                <Image src={proyecto.logo} alt={proyecto.nombre} width={34} height={34} priority />
-              ) : (
-                proyecto.ico
-              )}
-            </span>
-            <div>
-              <div className="who">{proyecto.nombre}</div>
-              <div className="by">Soporte por RebelCoderz</div>
-            </div>
-          </div>
-          <div className="tabs">
-            <Link href={`/${proyecto.id}`}>Reportar</Link>
-            <button className="active">Panel</button>
-          </div>
-        </div>
-
-        <div className="narrow">
-          <h1>Estado de tus reportes</h1>
+      <div className="wrap wrap-estado app-page-content app-page-content-wide">
+        <div className="app-page-heading">
+          <p className="app-page-eyebrow">SEGUIMIENTO DEL PROYECTO</p>
+          <h1>{proyecto.nombre}</h1>
           <p className="lead">
-            Aquí puedes ver cómo va cada reporte. Esta vista es solo de lectura.
+            Revisa el avance de tus solicitudes y sus fechas de entrega.
           </p>
         </div>
 
-        <div className="kanban-toggle">
-          <button
-            className={vista === "semanal" ? "active" : ""}
-            onClick={() => setVista("semanal")}
-          >
-            Semanal
-          </button>
-          <button
-            className={vista === "mensual" ? "active" : ""}
-            onClick={() => setVista("mensual")}
-          >
-            Mensual
-          </button>
+        <div className="estado-toolbar">
+          <div className="kanban-toggle" role="group" aria-label="Agrupar reportes por periodo">
+            <button
+              type="button"
+              className={vista === "semanal" ? "active" : ""}
+              aria-pressed={vista === "semanal"}
+              onClick={() => setVista("semanal")}
+            >
+              Semanal
+            </button>
+            <button
+              type="button"
+              className={vista === "mensual" ? "active" : ""}
+              aria-pressed={vista === "mensual"}
+              onClick={() => setVista("mensual")}
+            >
+              Mensual
+            </button>
+            <span className="estado-toolbar-label">Agrupar por fecha de entrega</span>
+          </div>
         </div>
 
-        {columnas.length === 0 ? (
-          <div className="empty">Nada con fecha de entrega todavía.</div>
-        ) : (
-          <div className="kanban">
-            {columnas.map((col) => (
-              <div className="kanban-col" key={col.clave}>
-                <div className="kanban-col-header">
-                  <span>{col.label}</span>
-                  <span className="cnt">{col.items.length}</span>
+        <div
+          className="kanban"
+          role="region"
+          tabIndex={0}
+          aria-label="Tablero de reportes. Desplázate para ver columnas y cargar más."
+          onScroll={alDesplazarTablero}
+        >
+          {columnas.map((columna) => (
+            <section
+              className={`kanban-col${columna.pending ? " kanban-col-pending" : ""}`}
+              key={columna.clave}
+              aria-label={`${columna.label}, ${columna.items.length} reportes`}
+            >
+              <header className="kanban-col-header">
+                <span>{columna.label}</span>
+                <span className="cnt">{columna.items.length}</span>
+              </header>
+              {columna.items.length === 0 ? (
+                <div className="kanban-empty">
+                  {columna.pending ? "No hay reportes sin fecha." : "Sin entregas en este periodo."}
                 </div>
-                {col.items.map((r) => (
-                  <KanbanCard r={r} key={r.id} />
-                ))}
-              </div>
-            ))}
-          </div>
-        )}
+              ) : (
+                columna.items.map((reporte) => (
+                  <ReporteCard
+                    reporte={reporte}
+                    onDetails={setSeleccionado}
+                    showType={columna.pending}
+                    key={reporte.id}
+                  />
+                ))
+              )}
+            </section>
+          ))}
+        </div>
 
-        {sinFecha.length > 0 && (
-          <div className="narrow">
-            <p className="lead" style={{ fontSize: "13px", margin: "16px 0 6px" }}>
-              Sin fecha asignada
+        <div className="kanban-load-area">
+          {error && <p className="kanban-load-error" role="alert">{error}</p>}
+          {hasMore && (
+            <button
+              type="button"
+              className="kanban-load-more"
+              onClick={() => {
+                failedRef.current = false;
+                cargarMas();
+              }}
+              disabled={loading}
+            >
+              {loading ? "Cargando reportes…" : error ? "Reintentar" : "Cargar más"}
+            </button>
+          )}
+          {!hasMore && reportes.length > 0 && (
+            <p className="kanban-load-end" aria-live="polite">
+              Ya viste todos los reportes.
             </p>
-            {sinFecha.map((r) => renderCard(r, { showTipo: true }))}
-          </div>
-        )}
-
-        <footer className="footlink">
-          <Link href="/login">🔒 Equipo RebelCoderz</Link>
-        </footer>
+          )}
+          <span className="sr-only" aria-live="polite">
+            {loading ? "Cargando más reportes" : ""}
+          </span>
+        </div>
       </div>
 
       {seleccionado && (
-        <div className="modal-overlay" onClick={() => setSeleccionado(null)}>
-          <div className="modal-box" onClick={(e) => e.stopPropagation()}>
-            <button
-              type="button"
-              className="modal-close"
-              onClick={() => setSeleccionado(null)}
-              aria-label="Cerrar"
-            >
-              ✕
-            </button>
-            {renderCard(seleccionado, { showTipo: true, entregaTag: true })}
-          </div>
-        </div>
+        <DetalleReporte
+          reporte={seleccionado}
+          editable={
+            seleccionado.reportado_por === currentUserId &&
+            seleccionado.tipo !== "bug"
+          }
+          onSaved={(actualizado) => {
+            setReportes((actuales) =>
+              actuales.map((reporte) =>
+                reporte.id === actualizado.id ? actualizado : reporte
+              )
+            );
+            setSeleccionado(actualizado);
+          }}
+          onClose={() => setSeleccionado(null)}
+        />
       )}
     </>
   );

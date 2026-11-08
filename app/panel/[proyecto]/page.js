@@ -1,6 +1,9 @@
-import { redirect, notFound } from "next/navigation";
+import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { requireAdmin } from "@/lib/auth";
+import { agregarUrlsFirmadas } from "@/lib/reportes";
 import { getProyecto } from "@/lib/proyectos";
+import AppSidebar from "../../components/AppSidebar";
 import PanelView from "./PanelView";
 
 export async function generateMetadata({ params }) {
@@ -14,18 +17,22 @@ export default async function PanelProyectoPage({ params }) {
   const proyecto = getProyecto(proyectoId);
   if (!proyecto) notFound();
 
+  await requireAdmin();
   const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
-  if (!user) redirect("/login");
-
-  const { data: reportes } = await supabase
+  const { data, error } = await supabase
     .from("reportes")
     .select("*")
     .eq("proyecto", proyecto.id)
     .order("created_at", { ascending: false });
 
-  return <PanelView proyecto={proyecto} initialReportes={reportes ?? []} />;
+  if (error) {
+    throw new Error(`No se pudieron cargar los reportes: ${error.message}`);
+  }
+
+  const reportes = await agregarUrlsFirmadas(supabase, data ?? []);
+  return (
+    <AppSidebar mode="admin" active={proyecto.id} project={proyecto}>
+      <PanelView proyecto={proyecto} initialReportes={reportes} />
+    </AppSidebar>
+  );
 }

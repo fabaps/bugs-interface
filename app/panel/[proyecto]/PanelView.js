@@ -1,11 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import Image from "next/image";
-import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
 import { tiposDe } from "@/lib/proyectos";
-import LogoutButton from "../LogoutButton";
+import ToastNotification from "@/app/components/ToastNotification";
 
 const ESTADOS = [
   { id: "nuevo", label: "En revisión", cls: "on-new" },
@@ -101,41 +99,103 @@ export default function PanelView({ proyecto, initialReportes }) {
 
   const [reportes, setReportes] = useState(initialReportes);
   const [error, setError] = useState("");
+  const [aviso, setAviso] = useState("");
+  const [toast, setToast] = useState({ message: "", type: "success" });
   const [filtro, setFiltro] = useState("todos");
+  const [editandoId, setEditandoId] = useState(null);
+  const [borrador, setBorrador] = useState(null);
+  const [guardandoId, setGuardandoId] = useState(null);
 
-  async function cambiarEstado(id, estado) {
+  async function actualizarReporte(id, cambios, mensajeError) {
     const anterior = reportes;
-    setReportes((rs) => rs.map((r) => (r.id === id ? { ...r, estado } : r)));
+    setError("");
+    setAviso("");
+    setToast({ message: "Guardando cambios...", type: "loading" });
+    setReportes((rs) =>
+      rs.map((r) => (r.id === id ? { ...r, ...cambios } : r))
+    );
 
-    const supabase = createClient();
-    const { error: dbError } = await supabase
-      .from("reportes")
-      .update({ estado })
-      .eq("id", id);
+    try {
+      const response = await fetch("/api/panel/reportes", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id, ...cambios }),
+      });
+      const result = await response.json();
 
-    if (dbError) {
-      setError("No se pudo actualizar el estado. Intenta de nuevo.");
+      if (!response.ok) {
+        throw new Error(result.error || mensajeError);
+      }
+
+      if (!result.notificationSent && result.notificationWarning) {
+        setAviso(result.notificationWarning);
+        setToast({ message: result.notificationWarning, type: "warning" });
+      } else {
+        setToast({ message: "Cambios guardados correctamente.", type: "success" });
+      }
+      return true;
+    } catch (requestError) {
+      setError(requestError.message || mensajeError);
+      setToast({
+        message: requestError.message || mensajeError,
+        type: "error",
+      });
       setReportes(anterior);
+      return false;
     }
   }
 
-  async function cambiarEntrega(id, fecha) {
-    const anterior = reportes;
-    const valor = fecha || null;
-    setReportes((rs) =>
-      rs.map((r) => (r.id === id ? { ...r, fecha_entrega: valor } : r))
-    );
+  function iniciarEdicion(reporte) {
+    setError("");
+    setAviso("");
+    setEditandoId(reporte.id);
+    setBorrador({
+      titulo: reporte.titulo || "",
+      descripcion: reporte.descripcion || "",
+      prioridad: String(reporte.prioridad),
+    });
+  }
 
-    const supabase = createClient();
-    const { error: dbError } = await supabase
-      .from("reportes")
-      .update({ fecha_entrega: valor })
-      .eq("id", id);
+  async function guardarDetalles(id) {
+    const cambios = {
+      titulo: borrador.titulo.trim(),
+      descripcion: borrador.descripcion.trim(),
+      prioridad: Number(borrador.prioridad),
+    };
 
-    if (dbError) {
-      setError("No se pudo guardar la fecha de entrega. Intenta de nuevo.");
-      setReportes(anterior);
+    if (!cambios.titulo || !cambios.descripcion) {
+      setError("El título y la descripción son obligatorios.");
+      return;
     }
+
+    setGuardandoId(id);
+    const guardado = await actualizarReporte(
+      id,
+      cambios,
+      "No se pudieron guardar los detalles. Intenta de nuevo."
+    );
+    setGuardandoId(null);
+    if (guardado) {
+      setEditandoId(null);
+      setBorrador(null);
+    }
+  }
+
+  async function cambiarEstado(id, estado) {
+    await actualizarReporte(
+      id,
+      { estado },
+      "No se pudo actualizar el estado. Intenta de nuevo."
+    );
+  }
+
+  async function cambiarEntrega(id, fecha) {
+    const valor = fecha || null;
+    await actualizarReporte(
+      id,
+      { fecha_entrega: valor },
+      "No se pudo guardar la fecha de entrega. Intenta de nuevo."
+    );
   }
 
   async function borrarReporte(id) {
@@ -156,32 +216,20 @@ export default function PanelView({ proyecto, initialReportes }) {
   }
 
   return (
-    <div className="wrap">
-      <div className="topbar">
-        <div className="brand">
-          <span className={`mark${proyecto.logo ? " haslogo" : ""}`}>
-            {proyecto.logo ? (
-              <Image src={proyecto.logo} alt={proyecto.nombre} width={34} height={34} priority />
-            ) : (
-              proyecto.ico
-            )}
-          </span>
-          <div>
-            <div className="who">{proyecto.nombre}</div>
-            <div className="by">Panel de administración</div>
-          </div>
-        </div>
-        <LogoutButton />
+    <div className="wrap app-page-content app-page-content-wide">
+      <ToastNotification
+        message={toast.message}
+        type={toast.type}
+        onClose={() => setToast({ message: "", type: "success" })}
+      />
+      <div className="app-page-heading">
+        <p className="app-page-eyebrow">GESTIÓN DE PROYECTO</p>
+        <h1>{proyecto.nombre}</h1>
+        <p className="lead">Reportes de este proyecto, divididos por tipo.</p>
       </div>
 
-      <p className="lead" style={{ marginBottom: "12px" }}>
-        <Link href="/panel">← Cambiar de proyecto</Link>
-      </p>
-
-      <h1>Panel — {proyecto.nombre}</h1>
-      <p className="lead">Reportes de este proyecto, divididos por tipo.</p>
-
       {error && <p className="errormsg">{error}</p>}
+      {aviso && <p className="hint" role="status">{aviso}</p>}
 
       <div className="filters">
         {FILTROS.map((f) => (
@@ -249,13 +297,92 @@ export default function PanelView({ proyecto, initialReportes }) {
         </div>
         <Adjunto r={r} />
         <div className="metaline">
-          <span>👤 {r.nombre}</span>
+          <span>
+            👤 Reportado por: {r.reportado_email || "usuario anterior"}
+          </span>
           <span>🕐 Creado: {fmtFecha(r.created_at)}</span>
           <span>
             📅 Entrega:{" "}
             {r.fecha_entrega ? fmtEntrega(r.fecha_entrega) : "pendiente"}
           </span>
         </div>
+        {editandoId === r.id ? (
+          <div className="report-edit-form">
+            <label htmlFor={`report-title-${r.id}`}>Título</label>
+            <input
+              id={`report-title-${r.id}`}
+              type="text"
+              maxLength={180}
+              value={borrador.titulo}
+              onChange={(event) =>
+                setBorrador((current) => ({
+                  ...current,
+                  titulo: event.target.value,
+                }))
+              }
+              disabled={guardandoId === r.id}
+            />
+            <label htmlFor={`report-description-${r.id}`}>Descripción</label>
+            <textarea
+              id={`report-description-${r.id}`}
+              maxLength={5000}
+              value={borrador.descripcion}
+              onChange={(event) =>
+                setBorrador((current) => ({
+                  ...current,
+                  descripcion: event.target.value,
+                }))
+              }
+              disabled={guardandoId === r.id}
+            />
+            <label htmlFor={`report-priority-${r.id}`}>Prioridad</label>
+            <select
+              id={`report-priority-${r.id}`}
+              className="f"
+              value={borrador.prioridad}
+              onChange={(event) =>
+                setBorrador((current) => ({
+                  ...current,
+                  prioridad: event.target.value,
+                }))
+              }
+              disabled={guardandoId === r.id}
+            >
+              <option value="1">1 — Alta</option>
+              <option value="2">2 — Media</option>
+              <option value="3">3 — Baja</option>
+            </select>
+            <div className="report-edit-actions">
+              <button
+                type="button"
+                className="report-edit-cancel"
+                onClick={() => {
+                  setEditandoId(null);
+                  setBorrador(null);
+                }}
+                disabled={guardandoId === r.id}
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                className="report-edit-save"
+                onClick={() => guardarDetalles(r.id)}
+                disabled={guardandoId === r.id}
+              >
+                {guardandoId === r.id ? "Guardando..." : "Guardar cambios"}
+              </button>
+            </div>
+          </div>
+        ) : (
+          <button
+            type="button"
+            className="report-edit-trigger"
+            onClick={() => iniciarEdicion(r)}
+          >
+            Editar título, descripción y prioridad
+          </button>
+        )}
         <div className="entregarow">
           <label>Fecha aproximada de entrega</label>
           <input

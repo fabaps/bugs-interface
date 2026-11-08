@@ -1,13 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import Image from "next/image";
-import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
-import { DESC_LABEL } from "@/lib/proyectos";
 
 const TIPO_OPTS = [
-  { id: "bug", emoji: "🐞", label: "Bug" },
   { id: "mejora", emoji: "✨", label: "Mejora" },
   { id: "recomendacion", emoji: "💡", label: "Cambio Personalizado" },
 ];
@@ -15,35 +11,25 @@ const TIPO_OPTS = [
 const MAX_ARCHIVO_MB = 20;
 
 export default function ReportForm({ proyecto }) {
-  const tipoOpts = proyecto.sinBugs
-    ? TIPO_OPTS.filter((o) => o.id !== "bug")
-    : TIPO_OPTS;
-
-  const [tipo, setTipo] = useState(null);
+  const [tipo, setTipo] = useState("mejora");
   const [titulo, setTitulo] = useState("");
   const [desc, setDesc] = useState("");
-  const [hacia, setHacia] = useState("");
-  const [espera, setEspera] = useState("");
-  const [paso, setPaso] = useState("");
   const [prioridad, setPrioridad] = useState("2");
-  const [nombre, setNombre] = useState("");
   const [archivo, setArchivo] = useState(null);
   const [enviando, setEnviando] = useState(false);
   const [error, setError] = useState("");
   const [enviado, setEnviado] = useState(false);
+  const [avisoNotificacion, setAvisoNotificacion] = useState("");
 
   function resetForm() {
-    setTipo(null);
+    setTipo("mejora");
     setTitulo("");
     setDesc("");
-    setHacia("");
-    setEspera("");
-    setPaso("");
     setPrioridad("2");
-    setNombre("");
     setArchivo(null);
     setError("");
     setEnviado(false);
+    setAvisoNotificacion("");
   }
 
   function elegirArchivo(e) {
@@ -74,101 +60,91 @@ export default function ReportForm({ proyecto }) {
       setError("Elige el tipo de reporte.");
       return;
     }
-
-    const rep = {
-      proyecto: proyecto.id,
-      tipo,
-      prioridad: Number(prioridad),
-      nombre: nombre.trim() || "Anónimo",
-      estado: "nuevo",
-    };
-
-    if (tipo === "bug") {
-      if (!paso.trim()) {
-        setError("Cuéntanos al menos qué pasó en realidad.");
-        return;
-      }
-      rep.que_hacia = hacia.trim() || null;
-      rep.que_esperaba = espera.trim() || null;
-      rep.que_paso = paso.trim();
-    } else {
-      if (!desc.trim()) {
-        setError("Por favor escribe tu reporte.");
-        return;
-      }
-      rep.titulo = titulo.trim() || null;
-      rep.descripcion = desc.trim();
+    if (!titulo.trim()) {
+      setError("Escribe un título para el reporte.");
+      return;
     }
-
-    setEnviando(true);
-    const supabase = createClient();
-
-    if (archivo) {
-      const ext = archivo.name.split(".").pop();
-      const ruta = `${proyecto.id}/${crypto.randomUUID()}.${ext}`;
-      const { error: uploadError } = await supabase.storage
-        .from("reportes-archivos")
-        .upload(ruta, archivo, { contentType: archivo.type });
-
-      if (uploadError) {
-        setEnviando(false);
-        setError("No pudimos subir el archivo. Intenta de nuevo.");
-        return;
-      }
-
-      rep.archivo_url = supabase.storage.from("reportes-archivos").getPublicUrl(ruta)
-        .data.publicUrl;
-      rep.archivo_tipo = archivo.type.startsWith("video/") ? "video" : "imagen";
-    }
-
-    const { error: dbError } = await supabase.from("reportes").insert(rep);
-    setEnviando(false);
-
-    if (dbError) {
-      setError("No pudimos enviar tu reporte. Intenta de nuevo en un momento.");
+    if (!desc.trim()) {
+      setError("Por favor escribe la descripción del reporte.");
       return;
     }
 
-    setEnviado(true);
+    const reporte = {
+      tipo,
+      prioridad: Number(prioridad),
+      titulo: titulo.trim(),
+      descripcion: desc.trim(),
+    };
+
+    setEnviando(true);
+    const supabase = createClient();
+    try {
+      if (archivo) {
+        const ext =
+          archivo.name
+            .split(".")
+            .pop()
+            .toLowerCase()
+            .replace(/[^a-z0-9]/g, "")
+            .slice(0, 20) || "bin";
+        const ruta = `${proyecto.id}/${crypto.randomUUID()}.${ext}`;
+        const { error: uploadError } = await supabase.storage
+          .from("reportes-archivos")
+          .upload(ruta, archivo, { contentType: archivo.type });
+
+        if (uploadError) {
+          throw new Error("No pudimos subir el archivo. Intenta de nuevo.");
+        }
+
+        reporte.archivo_url = ruta;
+        reporte.archivo_tipo = archivo.type.startsWith("video/") ? "video" : "imagen";
+      }
+
+      const response = await fetch("/api/reportes", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ proyecto: proyecto.id, ...reporte }),
+      });
+      const result = await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          result.error || "No pudimos enviar tu reporte. Intenta de nuevo en un momento."
+        );
+      }
+
+      setAvisoNotificacion(result.notificationWarning || "");
+      setEnviado(true);
+    } catch (submitError) {
+      setError(
+        submitError.message ||
+          "No pudimos enviar tu reporte. Intenta de nuevo en un momento."
+      );
+    } finally {
+      setEnviando(false);
+    }
   }
 
   return (
-    <div className="wrap">
-      <div className="topbar">
-        <div className="brand">
-          <span className={`mark${proyecto.logo ? " haslogo" : ""}`}>
-            {proyecto.logo ? (
-              <Image src={proyecto.logo} alt={proyecto.nombre} width={34} height={34} priority />
-            ) : (
-              proyecto.ico
-            )}
-          </span>
-          <div>
-            <div className="who">{proyecto.nombre}</div>
-            <div className="by">Soporte por RebelCoderz</div>
-          </div>
-        </div>
-        <div className="tabs">
-          <button className="active">Reportar</button>
-          <Link href={`/${proyecto.id}/estado`}>Panel</Link>
-        </div>
-      </div>
-
+    <div className="wrap app-page-content app-page-content-form">
       {!enviado ? (
         <>
+          <div className="app-page-heading">
+            <p className="app-page-eyebrow">NUEVO REPORTE</p>
           <h1>¿Encontraste algo en {proyecto.nombre}?</h1>
           <p className="lead">
-            Reporta un problema, sugiere una mejora o pide un cambio personalizado.
+            Sugiere una mejora o solicita un cambio personalizado.
           </p>
+          </div>
 
           <form className="card" onSubmit={enviarReporte}>
             <div className="field">
               <label>¿Qué tipo de reporte es?</label>
               <div
                 className="type-grid"
-                style={{ gridTemplateColumns: `repeat(${tipoOpts.length}, 1fr)` }}
+                style={{ gridTemplateColumns: `repeat(${TIPO_OPTS.length}, 1fr)` }}
               >
-                {tipoOpts.map((o) => (
+                {TIPO_OPTS.map((o) => (
                   <div
                     key={o.id}
                     className={`type-opt${tipo === o.id ? " sel" : ""}`}
@@ -181,49 +157,28 @@ export default function ReportForm({ proyecto }) {
               </div>
             </div>
 
-            {tipo === "bug" ? (
-              <div className="field">
-                <label>Ayúdanos a entender el problema 🐞</label>
-                <textarea
-                  className="mini"
-                  placeholder="1. ¿Qué estabas haciendo?"
-                  value={hacia}
-                  onChange={(e) => setHacia(e.target.value)}
-                />
-                <textarea
-                  className="mini"
-                  placeholder="2. ¿Qué esperabas que pasara?"
-                  value={espera}
-                  onChange={(e) => setEspera(e.target.value)}
-                />
-                <textarea
-                  className="mini"
-                  placeholder="3. ¿Qué pasó en realidad?"
-                  value={paso}
-                  onChange={(e) => setPaso(e.target.value)}
-                />
-              </div>
-            ) : (
+            {tipo && (
               <>
-                {tipo && (
-                  <div className="field">
-                    <label>
-                      Título <span className="hint">(opcional)</span>
-                    </label>
-                    <input
-                      type="text"
-                      placeholder="Ej. Ordenar productos por precio"
-                      value={titulo}
-                      onChange={(e) => setTitulo(e.target.value)}
-                    />
-                  </div>
-                )}
                 <div className="field">
-                  <label>{tipo ? DESC_LABEL[tipo] : "Cuéntanos"}</label>
+                  <label htmlFor="report-title">Título</label>
+                  <input
+                    id="report-title"
+                    type="text"
+                    placeholder="Ej. Ordenar productos por precio"
+                    value={titulo}
+                    onChange={(e) => setTitulo(e.target.value)}
+                    maxLength={180}
+                    required
+                  />
+                </div>
+                <div className="field">
+                  <label htmlFor="report-description">Descripción</label>
                   <textarea
-                    placeholder="Escribe aquí..."
+                    id="report-description"
+                    placeholder="Describe con detalle lo que necesitas..."
                     value={desc}
                     onChange={(e) => setDesc(e.target.value)}
+                    required
                   />
                 </div>
               </>
@@ -258,18 +213,6 @@ export default function ReportForm({ proyecto }) {
               </select>
             </div>
 
-            <div className="field">
-              <label>
-                Tu Nombre - Empresa <span className="hint">(opcional)</span>
-              </label>
-              <input
-                type="text"
-                placeholder="Ej. Fabian Perdomo - RebelCoderz"
-                value={nombre}
-                onChange={(e) => setNombre(e.target.value)}
-              />
-            </div>
-
             {error && <p className="errormsg">{error}</p>}
 
             <button className="btn" type="submit" disabled={enviando}>
@@ -283,6 +226,9 @@ export default function ReportForm({ proyecto }) {
             <div className="big">🎉</div>
             <h2>¡Gracias, lo recibimos!</h2>
             <p>Nuestro equipo ya puede verlo.</p>
+            {avisoNotificacion && (
+              <p className="hint" role="status">{avisoNotificacion}</p>
+            )}
             <button className="btn ghost" onClick={resetForm}>
               Enviar otro reporte
             </button>
