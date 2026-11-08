@@ -2003,11 +2003,14 @@ textarea::placeholder { color: #8997a6; }
   height: calc(100vh - 62px);
   height: calc(100svh - 62px);
   min-height: 0;
+  padding-top: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
 }
 .app-main-content-dashboard .estado-toolbar { top: 0; }
+.app-main-content-dashboard > .wrap.wrap-estado.app-page-content { padding-top: 0; }
+.app-main-content-dashboard .wrap-estado > .app-page-heading { padding-top: 40px; }
 .app-main-content-dashboard .kanban {
   height: auto;
   min-height: 0;
@@ -2030,6 +2033,7 @@ textarea::placeholder { color: #8997a6; }
     height: calc(100svh - 103px);
   }
   .app-main-content-dashboard .estado-toolbar { top: 0; }
+  .app-main-content-dashboard .wrap-estado > .app-page-heading { padding-top: 26px; }
   .app-main-content-dashboard .kanban {
     height: auto;
     min-height: 0;
