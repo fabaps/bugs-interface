@@ -56,6 +56,8 @@ SUPABASE_SERVICE_ROLE_KEY=
 RESEND_API_KEY=
 RESEND_TEMPLATE_ID=password-reset
 RESEND_FROM_EMAIL="RebelCoderz <dev@rebelcoderz.online>"
+MYSTYLECASES_REPORT_NOTIFICATION_EMAIL=recinosjuanpablo@mystylecases.com
+REPORT_NOTIFICATION_EMAIL_LIGA_CANCER=nicolefallacoaching@gmail.com
 APP_URL=https://reportes.rebelcoderz.online
 ```
 
@@ -81,10 +83,17 @@ ejecutar `supabase/schema.sql` en Supabase SQL Editor. Los reportes anteriores
 con usuario vinculado se completan con el correo de su cuenta; reportes antiguos
 sin usuario vinculado no pueden asociarse retroactivamente. El correo aparece
 en los detalles del reporte y se incluye como variable `REPORTER_EMAIL` en la
-plantilla de notificaciones. Cuando un administrador cambie su estado o fecha
-de entrega, la app notifica al correo de la cuenta que creó ese reporte usando
-Resend. Para las notificaciones de cambios, publica otra plantilla en Resend
-con alias `report-update` (o configura `RESEND_REPORT_TEMPLATE_ID`) y define
+plantilla de notificaciones. Cuando el equipo actualiza un reporte, la app
+notifica al correo de la cuenta que lo creó y, si es de MyStyleCases, también a
+`recinosjuanpablo@mystylecases.com`. Los cambios que haga el cliente en esos
+tickets también se notifican a esa dirección. Los tickets de Liga Contra el
+Cáncer notifican a `nicolefallacoaching@gmail.com` al crearse o actualizarse,
+ya sea por el cliente o por el equipo. Las direcciones se pueden cambiar con
+`MYSTYLECASES_REPORT_NOTIFICATION_EMAIL` y
+`REPORT_NOTIFICATION_EMAIL_LIGA_CANCER`, respectivamente. Para las
+notificaciones de cambios, publica otra
+plantilla en Resend con alias `report-update` (o configura
+`RESEND_REPORT_TEMPLATE_ID`) y define
 las variables de texto `PROJECT_NAME`, `REPORTER_EMAIL`, `REPORT_TITLE`, `REPORT_TYPE`,
 `CHANGE_SUMMARY`, `PRIORITY`, `STATUS`, `CREATED_AT`, `DELIVERY_DATE`,
 `DESCRIPTION`, `REPORT_ATTACHMENT_HTML` y `REPORT_URL`. Inserta
@@ -92,8 +101,19 @@ las variables de texto `PROJECT_NAME`, `REPORTER_EMAIL`, `REPORT_TITLE`, `REPORT
 la imagen adjunta o un enlace al video. El enlace al archivo privado expira
 después de siete días.
 
-Al crear un reporte, la app también envía un correo al cliente que lo publicó
-y a todas las cuentas con rol `admin`. Publica una plantilla de Resend con alias
+Si al cambiar el estado aparece un aviso de que no se envió el correo, el cambio
+ya quedó guardado. Revisa los logs del hosting para ver el estado y el motivo
+devuelto por Resend; confirma también que `RESEND_API_KEY`,
+`RESEND_FROM_EMAIL` y `RESEND_REPORT_TEMPLATE_ID` estén configuradas en
+producción y que el remitente esté verificado en Resend. Si la solicitud fue
+aceptada pero el mensaje no llega, revisa su evento en Resend: una respuesta
+aceptada no confirma la entrega final.
+
+Al crear un reporte, la app también envía un correo al cliente que lo publicó,
+a todas las cuentas con rol `admin` y al contacto designado para ese proyecto:
+`MYSTYLECASES_REPORT_NOTIFICATION_EMAIL` para MyStyleCases o
+`REPORT_NOTIFICATION_EMAIL_LIGA_CANCER` para Liga Contra el Cáncer. Publica una
+plantilla de Resend con alias
 `report-created` (o configura `RESEND_REPORT_CREATED_TEMPLATE_ID`) y usa las
 mismas variables de detalles que `report-update`: `PROJECT_NAME`,
 `REPORTER_EMAIL`, `REPORT_TITLE`, `REPORT_TYPE`, `CHANGE_SUMMARY`, `PRIORITY`,

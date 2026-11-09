@@ -151,8 +151,8 @@ function ReporteCard({ reporte, onDetails, showType = false }) {
         </span>
         <span>
           {reporte.fecha_entrega
-            ? `📅 ${fmtEntrega(reporte.fecha_entrega)}`
-            : "Sin fecha"}
+            ? `Fecha entrega: ${fmtEntrega(reporte.fecha_entrega)}`
+            : "Fecha entrega: Sin fecha"}
         </span>
       </div>
       <button
@@ -209,7 +209,11 @@ function DetalleReporte({ reporte, onClose, editable, onSaved }) {
       }
 
       onSaved({ ...reporte, ...cambios });
-      setToast({ message: "Cambios guardados correctamente.", type: "success" });
+      setToast(
+        !result.notificationSent && result.notificationWarning
+          ? { message: result.notificationWarning, type: "warning" }
+          : { message: "Cambios guardados correctamente.", type: "success" }
+      );
       setEditando(false);
       setBorrador(null);
     } catch (saveError) {

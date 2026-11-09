@@ -1,6 +1,10 @@
 import { getCurrentAccess } from "@/lib/auth";
 import { getProyecto } from "@/lib/proyectos";
-import { createNotificationVariables, getAppUrl } from "@/lib/reportes-email";
+import {
+  createNotificationVariables,
+  getAppUrl,
+  getReportNotificationEmails,
+} from "@/lib/reportes-email";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 
@@ -56,37 +60,42 @@ async function notificarCreacion({ report, project, request, reporterEmail }) {
     .from("accesos")
     .select("usuario_id")
     .eq("rol", "admin");
+  let adminLookupFailed = Boolean(adminsError);
   if (adminsError) {
     console.error("No se pudieron consultar los destinatarios administradores.", adminsError.message);
-    return "El reporte se creó, pero no se pudo notificar al equipo.";
   }
 
   const adminEmails = [];
-  let adminLookupFailed = false;
-  try {
-    const adminUsers = await Promise.all(
-      (admins ?? []).map(({ usuario_id }) =>
-        admin.auth.admin.getUserById(usuario_id)
-      )
-    );
-    adminUsers.forEach(({ data, error }) => {
-      if (error) {
-        console.error("No se pudo consultar una cuenta administradora.", error.code);
-        adminLookupFailed = true;
-        return;
-      }
-      const email = data.user?.email?.trim().toLowerCase();
-      if (email) adminEmails.push(email);
-    });
-  } catch (error) {
-    console.error("No se pudieron consultar las cuentas administradoras.", error);
-    return "El reporte se creó, pero no se pudo notificar al equipo.";
+  if (!adminsError) {
+    try {
+      const adminUsers = await Promise.all(
+        (admins ?? []).map(({ usuario_id }) =>
+          admin.auth.admin.getUserById(usuario_id)
+        )
+      );
+      adminUsers.forEach(({ data, error }) => {
+        if (error) {
+          console.error("No se pudo consultar una cuenta administradora.", error.code);
+          adminLookupFailed = true;
+          return;
+        }
+        const email = data.user?.email?.trim().toLowerCase();
+        if (email) adminEmails.push(email);
+      });
+    } catch (error) {
+      console.error("No se pudieron consultar las cuentas administradoras.", error);
+      adminLookupFailed = true;
+    }
   }
 
-  const destinations = new Map([
-    [reporterEmail.toLowerCase(), "reporter"],
-    ...[...new Set(adminEmails)].map((email) => [email, "admin"]),
-  ]);
+  const destinations = new Map([[reporterEmail.toLowerCase(), "reporter"]]);
+  const notificationEmails = getReportNotificationEmails(project.id);
+  for (const email of [...new Set([...adminEmails, ...notificationEmails])]) {
+    const normalizedEmail = email.toLowerCase();
+    if (!destinations.has(normalizedEmail)) {
+      destinations.set(normalizedEmail, "admin");
+    }
+  }
   if (destinations.size === 0) {
     return "El reporte se creó, pero no se encontraron destinatarios para notificar.";
   }
@@ -147,7 +156,7 @@ async function notificarCreacion({ report, project, request, reporterEmail }) {
     return "El reporte se creó, pero no se pudieron enviar todos los correos de notificación.";
   }
   if (adminLookupFailed || adminEmails.length === 0) {
-    return "El reporte se creó y se notificó al cliente, pero no se pudo confirmar el envío a todas las cuentas admin.";
+    return "El reporte se creó y se notificó al cliente y al contacto designado, pero no se pudo confirmar el envío a todas las cuentas admin.";
   }
   return null;
 }

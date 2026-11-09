@@ -3,6 +3,7 @@ import { getProyecto } from "@/lib/proyectos";
 import {
   createNotificationVariables,
   getAppUrl,
+  getReportNotificationEmails,
 } from "@/lib/reportes-email";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
@@ -22,15 +23,13 @@ function jsonResponse(body, status = 200) {
   });
 }
 
-async function sendNotification({ report, changes, request }) {
-  if (!report.reportado_por) {
-    return {
-      notificationSent: false,
-      notificationWarning:
-        "El cambio se guardó, pero este reporte antiguo no tiene un usuario vinculado para notificar.",
-    };
-  }
-
+async function sendNotification({
+  report,
+  changes,
+  request,
+  notifyReporter,
+  notificationEmails,
+}) {
   const resendApiKey = process.env.RESEND_API_KEY;
   const from = process.env.RESEND_FROM_EMAIL;
   const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -58,29 +57,22 @@ async function sendNotification({ report, changes, request }) {
   const admin = createAdminClient();
   let user;
   let userError;
-  try {
-    const result = await admin.auth.admin.getUserById(report.reportado_por);
-    user = result.data.user;
-    userError = result.error;
-  } catch (error) {
-    console.error("No se pudo consultar la cuenta que creó el reporte.", error);
-    return {
-      notificationSent: false,
-      notificationWarning:
-        "El cambio se guardó, pero no se pudo consultar el usuario para enviar el correo.",
-    };
+  if (notifyReporter && report.reportado_por) {
+    try {
+      const result = await admin.auth.admin.getUserById(report.reportado_por);
+      user = result.data.user;
+      userError = result.error;
+    } catch (error) {
+      console.error("No se pudo consultar la cuenta que creó el reporte.", error);
+      userError = error;
+    }
   }
 
-  if (userError || !user?.email) {
+  if (notifyReporter && (!report.reportado_por || userError || !user?.email)) {
     console.error(
       "No se pudo obtener el correo del usuario que creó el reporte.",
       userError?.code || "missing_email"
     );
-    return {
-      notificationSent: false,
-      notificationWarning:
-        "El cambio se guardó, pero no se encontró el correo del usuario que envió el reporte.",
-    };
   }
 
   const project = getProyecto(report.proyecto);
@@ -101,7 +93,7 @@ async function sendNotification({ report, changes, request }) {
       changes,
       appUrl,
       admin,
-      reporterEmail: user.email,
+      reporterEmail: user?.email || report.reportado_email,
     });
   } catch (error) {
     console.error("No se pudieron preparar los detalles del reporte para el correo.", error);
@@ -112,6 +104,20 @@ async function sendNotification({ report, changes, request }) {
     };
   }
   const templateId = process.env.RESEND_REPORT_TEMPLATE_ID || "report-update";
+  const shouldNotifyReporter = notifyReporter && Boolean(user?.email);
+  const recipients = [
+    ...new Set([
+      ...(shouldNotifyReporter ? [user.email.trim().toLowerCase()] : []),
+      ...notificationEmails,
+    ]),
+  ];
+  if (recipients.length === 0) {
+    return {
+      notificationSent: false,
+      notificationWarning:
+        "El cambio se guardó, pero no se pudo notificar al cliente.",
+    };
+  }
   let response;
   try {
     response = await fetch("https://api.resend.com/emails", {
@@ -122,8 +128,11 @@ async function sendNotification({ report, changes, request }) {
       },
       body: JSON.stringify({
         from,
-        to: [user.email],
-        subject: `Actualización de tu reporte en ${project.nombre}`,
+        to: [recipients[0]],
+        ...(recipients.length > 1 ? { bcc: recipients.slice(1) } : {}),
+        subject: shouldNotifyReporter
+          ? `Actualización de tu reporte en ${project.nombre}`
+          : `Actualización de reporte en ${project.nombre}`,
         template: {
           id: templateId,
           variables,
@@ -141,14 +150,43 @@ async function sendNotification({ report, changes, request }) {
   }
 
   if (!response.ok) {
+    let resendError;
+    try {
+      const body = await response.json();
+      resendError = {
+        name: typeof body?.name === "string" ? body.name.slice(0, 80) : "unknown",
+        message:
+          typeof body?.message === "string"
+            ? body.message
+                .replace(
+                  /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi,
+                  "[correo oculto]"
+                )
+                .slice(0, 240)
+            : "Resend no proporcionó un mensaje de error.",
+      };
+    } catch {
+      resendError = {
+        name: "invalid_response",
+        message: "Resend no devolvió una respuesta JSON válida.",
+      };
+    }
     console.error(
       "Resend rechazó la notificación del reporte.",
-      response.status
+      { status: response.status, ...resendError }
     );
     return {
       notificationSent: false,
       notificationWarning:
         "El cambio se guardó, pero Resend rechazó el correo de notificación.",
+    };
+  }
+
+  if (notifyReporter && !shouldNotifyReporter) {
+    return {
+      notificationSent: false,
+      notificationWarning:
+        "El cambio se guardó y se notificó al contacto del proyecto, pero no se pudo notificar al cliente.",
     };
   }
 
@@ -314,11 +352,14 @@ export async function POST(request) {
     return jsonResponse({ error: "No se pudo actualizar el reporte." }, 500);
   }
 
-  const notification = esAdmin
+  const notificationEmails = getReportNotificationEmails(updated.proyecto);
+  const notification = esAdmin || (access.rol === "cliente" && notificationEmails.length > 0)
     ? await sendNotification({
         report: updated,
         changes: changedFields,
         request,
+        notifyReporter: esAdmin,
+        notificationEmails,
       })
     : { notificationSent: true };
   return jsonResponse({ ok: true, ...notification });
