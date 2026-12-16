@@ -1,5 +1,6 @@
 import { Bricolage_Grotesque, Inter } from "next/font/google";
 import "./globals.css";
+import AuthLinkHandler from "./components/AuthLinkHandler";
 
 const bricolage = Bricolage_Grotesque({
   variable: "--font-bricolage",
@@ -21,7 +22,10 @@ export const metadata = {
 export default function RootLayout({ children }) {
   return (
     <html lang="es" className={`${bricolage.variable} ${inter.variable}`}>
-      <body>{children}</body>
+      <body>
+        <AuthLinkHandler />
+        {children}
+      </body>
     </html>
   );
 }
